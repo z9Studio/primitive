@@ -98,3 +98,23 @@ pub fn save(model: &mut Model, format: Format, path: &Path) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn photos_are_turned_upright() {
+        let mut jpeg = Vec::new();
+        JpegEncoder::new(&mut jpeg)
+            .encode_image(&DynamicImage::new_rgb8(40, 20))
+            .unwrap();
+        assert_eq!(decode(&jpeg).unwrap().width(), 40);
+
+        // An EXIF block with a single entry: orientation (0x112) 6, a quarter turn.
+        let exif = b"\xff\xe1\x00\x22Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+        jpeg.splice(2..2, exif.iter().copied());
+        let upright = decode(&jpeg).unwrap();
+        assert_eq!((upright.width(), upright.height()), (20, 40));
+    }
+}
