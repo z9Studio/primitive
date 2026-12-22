@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="440" height="245">
+<rect x="0" y="0" width="440" height="245" fill="#695942" />
+<g transform="scale(1.718750) translate(0.5 0.5)">
+<polygon fill="#002030" fill-opacity="0.501961" points="71,88 271,141 -16,142" />
+<polygon fill="#d37b2c" fill-opacity="0.501961" points="116,121 269,84 101,4" />
+<polygon fill="#00253d" fill-opacity="0.501961" points="188,120 271,80 250,158" />
+<polygon fill="#cb9a52" fill-opacity="0.501961" points="251,19 143,103 173,140" />
+<polygon fill="#707974" fill-opacity="0.501961" points="81,-15 271,30 -16,45" />
+<polygon fill="#914c1c" fill-opacity="0.501961" points="163,106 109,11 -16,98" />
+<polygon fill="#00364b" fill-opacity="0.501961" points="-16,96 7,158 213,145" />
+<polygon fill="#2880a6" fill-opacity="0.501961" points="203,16 251,-16 271,48" />
+<polygon fill="#1f729f" fill-opacity="0.501961" points="41,34 -16,46 5,-16" />
+<polygon fill="#381000" fill-opacity="0.501961" points="69,123 50,82 152,99" />
+</g>
+</svg>
