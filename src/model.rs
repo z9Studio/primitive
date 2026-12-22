@@ -12,6 +12,7 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use image::RgbaImage;
 use rand::{RngExt, rngs::SmallRng};
+use serde::{Deserialize, Serialize};
 use tiny_skia::{Color, FillRule, Paint, Pixmap, Transform};
 
 use crate::raster::Rasterizer;
@@ -195,7 +196,7 @@ enum Detail {
 /// What to search for in one step.
 #[derive(Clone, Copy, Debug)]
 pub struct Search {
-    /// 0 for any shape, otherwise a single kind (see [`shape::MAX_MODE`]).
+    /// 0 for any shape, otherwise a single kind (see [`crate::MAX_MODE`]).
     pub mode: u8,
     /// `None` lets the search choose the opacity of each shape.
     pub alpha: Option<u8>,
@@ -318,10 +319,14 @@ fn rms(canvas: &Canvas, error: i64) -> f64 {
     (error.max(0) as f64 / (canvas.target.len() * 4) as f64).sqrt() / 255.0
 }
 
-struct Placed {
-    shape: Shape,
-    color: Rgba,
-    score: f64,
+/// A shape on the canvas.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Placed {
+    pub shape: Shape,
+    /// Red, green, blue and opacity.
+    pub color: [u8; 4],
+    /// The [`Model::score`] once the shape was added.
+    pub score: f64,
 }
 
 /// A picture in progress.
@@ -339,6 +344,10 @@ pub struct Model {
 
 impl Model {
     /// `background` defaults to the average color of `target`; `size` is the longer output side.
+    ///
+    /// # Errors
+    ///
+    /// Fails if `target` or the output is empty or too large.
     pub fn new(
         target: &RgbaImage,
         background: Option<Rgba>,
@@ -348,9 +357,10 @@ impl Model {
     ) -> Result<Self> {
         let (w, h) = target.dimensions();
         ensure!(w > 0 && h > 0, "input image is empty");
+        ensure!(workers > 0, "at least one worker is needed");
         ensure!(
             w <= MAX_WIDTH,
-            "input is wider than {MAX_WIDTH} pixels, set a smaller -r"
+            "input is wider than {MAX_WIDTH} pixels, shrink it first (-r)"
         );
         let target: Vec<Rgba> = target.pixels().map(|p| premultiply(p.0)).collect();
         let background = background.unwrap_or_else(|| {
@@ -384,6 +394,8 @@ impl Model {
         })
     }
 
+    /// How far the picture is from the target: 0 is identical, 1 the opposite.
+    #[must_use]
     pub fn score(&self) -> f64 {
         rms(&self.canvas, self.canvas.error)
     }
@@ -424,6 +436,13 @@ impl Model {
         let Worker { raster, lines, .. } = &mut self.workers[0];
         shape.rasterize(self.canvas.w, self.canvas.h, raster, lines);
         let (color, _) = self.canvas.fit(lines, alpha);
+        self.place(shape, color);
+    }
+
+    /// Adds a known shape, such as one of [`Self::shapes`] from an earlier session.
+    pub fn place(&mut self, shape: Shape, color: [u8; 4]) {
+        let Worker { raster, lines, .. } = &mut self.workers[0];
+        shape.rasterize(self.canvas.w, self.canvas.h, raster, lines);
         self.canvas.paint(lines, color);
         self.shapes.push(Placed {
             shape,
@@ -432,6 +451,13 @@ impl Model {
         });
     }
 
+    /// Everything drawn so far, bottom to top.
+    #[must_use]
+    pub fn shapes(&self) -> &[Placed] {
+        &self.shapes
+    }
+
+    /// The picture so far, at output size.
     pub fn image(&mut self) -> RgbaImage {
         for placed in &self.shapes[self.drawn..] {
             draw(&mut self.output, &placed.shape, placed.color, self.scale);
@@ -456,6 +482,7 @@ impl Model {
         std::iter::once(first).chain(rest)
     }
 
+    #[must_use]
     pub fn svg(&self) -> String {
         let (w, h) = (self.output.width(), self.output.height());
         let [r, g, b, _] = self.background;
@@ -587,6 +614,24 @@ mod tests {
                 });
             }
         }
+    }
+
+    #[test]
+    fn placing_the_same_shapes_rebuilds_the_picture() {
+        let mut original = model(48, 30);
+        for mode in 1..=MAX_MODE {
+            original.step(Search {
+                mode,
+                alpha: None,
+                repeat: 0,
+            });
+        }
+        let mut copy = model(48, 30);
+        for placed in original.shapes() {
+            copy.place(placed.shape, placed.color);
+        }
+        assert_eq!(copy.shapes(), original.shapes());
+        assert_eq!(copy.image(), original.image());
     }
 
     #[test]

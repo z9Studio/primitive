@@ -173,11 +173,15 @@ The code is small enough to read in one sitting:
 | [`src/shape.rs`](src/shape.rs) | The shapes: random, mutate, rasterize, SVG |
 | [`src/raster.rs`](src/raster.rs) | Exact anti-aliased coverage |
 | [`src/model.rs`](src/model.rs) | Scoring and the search |
-| [`src/main.rs`](src/main.rs) | Command line and file formats |
+| [`src/files.rs`](src/files.rs) | Reading and writing image files |
+| [`src/main.rs`](src/main.rs) | Command line |
+
+The search is also a library, `primitive::Model`, so you can build it into your own program.
 
 ## Differences from the original
 
 - GIF output does not need ImageMagick.
+- Photos taken with a rotated camera come out upright.
 - Logs go to stderr, so `-o -` always writes clean SVG.
 - Invalid options and file extensions are reported before the search starts, not after.
 - Results differ from run to run, as they do in the original: the search is random.

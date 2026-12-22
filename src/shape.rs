@@ -3,6 +3,7 @@
 use std::f64::consts::{PI, TAU};
 
 use rand::{RngExt, rngs::SmallRng};
+use serde::{Deserialize, Serialize};
 use tiny_skia::{LineCap, LineJoin, Path, PathBuilder, Rect, Stroke, Transform};
 
 use crate::raster::Rasterizer;
@@ -22,7 +23,8 @@ pub struct Scanline {
     pub coverage: u32,
 }
 
-#[derive(Clone, Copy, Debug)]
+/// One primitive, in pixels of the target image.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Shape {
     Triangle([(i32, i32); 3]),
     Rectangle([(i32, i32); 2]),
@@ -73,7 +75,7 @@ fn normal(rng: &mut SmallRng) -> f64 {
 }
 
 impl Shape {
-    pub fn random(mode: u8, w: i32, h: i32, rng: &mut SmallRng) -> Self {
+    pub(crate) fn random(mode: u8, w: i32, h: i32, rng: &mut SmallRng) -> Self {
         let mode = if mode == 0 {
             rng.random_range(1..=MAX_MODE)
         } else {
@@ -146,7 +148,7 @@ impl Shape {
         shape
     }
 
-    pub fn mutate(&mut self, w: i32, h: i32, rng: &mut SmallRng) {
+    pub(crate) fn mutate(&mut self, w: i32, h: i32, rng: &mut SmallRng) {
         match self {
             Shape::Triangle(points) => loop {
                 let (x, y) = &mut points[rng.random_range(0..3)];
@@ -232,7 +234,13 @@ impl Shape {
     }
 
     /// Replaces `lines` with the pixels this shape covers, clipped to the canvas.
-    pub fn rasterize(&self, w: i32, h: i32, raster: &mut Rasterizer, lines: &mut Vec<Scanline>) {
+    pub(crate) fn rasterize(
+        &self,
+        w: i32,
+        h: i32,
+        raster: &mut Rasterizer,
+        lines: &mut Vec<Scanline>,
+    ) {
         lines.clear();
         let solid = |y, x1, x2| Scanline {
             y,
@@ -285,7 +293,13 @@ impl Shape {
     }
 
     /// A cheaper [`Self::rasterize`] without anti-aliasing, good enough to compare shapes.
-    pub fn sketch(&self, w: i32, h: i32, raster: &mut Rasterizer, lines: &mut Vec<Scanline>) {
+    pub(crate) fn sketch(
+        &self,
+        w: i32,
+        h: i32,
+        raster: &mut Rasterizer,
+        lines: &mut Vec<Scanline>,
+    ) {
         lines.clear();
         // The precise version samples pixels at their centre, half a pixel in.
         match *self {
@@ -308,7 +322,7 @@ impl Shape {
     }
 
     /// The outline to fill, or the centre line to [`stroke`] for [`Shape::Quadratic`].
-    pub fn path(&self) -> Option<Path> {
+    pub(crate) fn path(&self) -> Option<Path> {
         let oval = |x: f32, y: f32, rx: f32, ry: f32| {
             PathBuilder::from_oval(Rect::from_ltrb(x - rx, y - ry, x + rx, y + ry)?)
         };
@@ -361,7 +375,7 @@ impl Shape {
         }
     }
 
-    pub fn svg(&self, [r, g, b, a]: [u8; 4]) -> String {
+    pub(crate) fn svg(&self, [r, g, b, a]: [u8; 4]) -> String {
         let color = format!("#{r:02x}{g:02x}{b:02x}");
         let opacity = f64::from(a) / 255.0;
         let fill = format!("fill=\"{color}\" fill-opacity=\"{opacity:.6}\"");

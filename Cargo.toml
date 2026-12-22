@@ -9,6 +9,7 @@ license = "MIT"
 anyhow = "1.0.105"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 rand = "0.10.5"
+serde = { version = "1.0.230", features = ["derive"] }
 tiny-skia = "0.12.0"
 
 [profile.release]

@@ -1,12 +1,8 @@
 //! Command line front end; flags follow <https://github.com/fogleman/primitive>.
 
-mod model;
-mod raster;
-mod shape;
-
 use std::{
-    fs::{self, File},
-    io::{self, BufWriter, Read, Write},
+    fs,
+    io::{self, Read, Write},
     path::Path,
     str::FromStr,
     thread,
@@ -14,16 +10,8 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use image::{
-    Delay, DynamicImage, Frame, ImageFormat,
-    codecs::{
-        gif::{GifEncoder, Repeat},
-        jpeg::JpegEncoder,
-    },
-    imageops::FilterType,
-};
-
-use crate::model::{Model, Search};
+use image::DynamicImage;
+use primitive::{Format, MAX_MODE, Model, Search, decode, save, shrink};
 
 const USAGE: &str = "\
 Usage: primitive [OPTIONS] -i input -o output -n count
@@ -43,14 +31,6 @@ Usage: primitive [OPTIONS] -i input -o output -n count
   -j N       number of parallel workers, 0 for all cores (default 0)
   -v, -vv    verbose, very verbose";
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Format {
-    Png,
-    Jpeg,
-    Svg,
-    Gif,
-}
-
 #[derive(Debug)]
 struct Output {
     path: String,
@@ -61,18 +41,12 @@ impl FromStr for Output {
     type Err = anyhow::Error;
 
     fn from_str(path: &str) -> Result<Self> {
-        let extension = Path::new(path)
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or_default();
-        let format = match extension.to_ascii_lowercase().as_str() {
-            _ if path == "-" => Format::Svg,
-            "png" => Format::Png,
-            "jpg" | "jpeg" => Format::Jpeg,
-            "svg" => Format::Svg,
-            "gif" => Format::Gif,
-            _ => bail!("unrecognized file extension: {path}"),
-        };
+        let format = if path == "-" {
+            Some(Format::Svg)
+        } else {
+            Format::from_path(Path::new(path))
+        }
+        .with_context(|| format!("unrecognized file extension: {path}"))?;
         Ok(Self {
             path: path.to_owned(),
             format,
@@ -156,11 +130,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args> {
     ensure!(!parsed.runs.is_empty(), "number argument (-n) required");
     for (count, search) in &parsed.runs {
         ensure!(*count > 0, "-n must be > 0");
-        ensure!(
-            search.mode <= shape::MAX_MODE,
-            "-m must be 0 to {}",
-            shape::MAX_MODE
-        );
+        ensure!(search.mode <= MAX_MODE, "-m must be 0 to {}", MAX_MODE);
     }
     ensure!(parsed.nth > 0, "-nth must be > 0");
     ensure!(parsed.output_size > 0, "-s must be > 0");
@@ -213,35 +183,7 @@ fn load(path: &str) -> Result<DynamicImage> {
     } else {
         fs::read(path)?
     };
-    Ok(image::load_from_memory(&bytes)?)
-}
-
-fn save(model: &mut Model, format: Format, path: &str) -> Result<()> {
-    match format {
-        Format::Svg if path == "-" => io::stdout().write_all(model.svg().as_bytes())?,
-        Format::Svg => fs::write(path, model.svg())?,
-        Format::Png => model.image().save_with_format(path, ImageFormat::Png)?,
-        Format::Jpeg => {
-            let mut file = BufWriter::new(File::create(path)?);
-            let image = DynamicImage::from(model.image()).into_rgb8();
-            JpegEncoder::new_with_quality(&mut file, 95).encode_image(&image)?;
-            file.flush()?;
-        }
-        Format::Gif => {
-            let mut file = BufWriter::new(File::create(path)?);
-            let mut encoder = GifEncoder::new_with_speed(&mut file, 10);
-            encoder.set_repeat(Repeat::Infinite)?;
-            let mut frames = model.frames(0.001).peekable();
-            while let Some(image) = frames.next() {
-                let millis = if frames.peek().is_some() { 500 } else { 2500 };
-                let delay = Delay::from_numer_denom_ms(millis, 1);
-                encoder.encode_frame(Frame::from_parts(image, 0, 0, delay))?;
-            }
-            drop(encoder);
-            file.flush()?;
-        }
-    }
-    Ok(())
+    decode(&bytes)
 }
 
 fn main() -> Result<()> {
@@ -259,9 +201,8 @@ fn main() -> Result<()> {
         eprintln!("reading {}", args.input);
     }
     let mut input = load(&args.input).with_context(|| format!("reading {}", args.input))?;
-    let size = args.input_size;
-    if size > 0 && input.width().max(input.height()) > size {
-        input = input.resize(size, size, FilterType::Triangle);
+    if args.input_size > 0 {
+        input = shrink(input, args.input_size);
     }
     let workers = match args.workers {
         0 => thread::available_parallelism()?.get(),
@@ -301,7 +242,12 @@ fn main() -> Result<()> {
                 if verbose {
                     eprintln!("writing {path}");
                 }
-                save(&mut model, output.format, path).with_context(|| format!("writing {path}"))?;
+                if path == "-" {
+                    io::stdout().write_all(model.svg().as_bytes())?;
+                } else {
+                    save(&mut model, output.format, Path::new(path))
+                        .with_context(|| format!("writing {path}"))?;
+                }
             }
         }
     }
